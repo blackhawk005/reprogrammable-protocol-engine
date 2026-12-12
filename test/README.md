@@ -1,47 +1,23 @@
-# Sample testbench for a Tiny Tapeout project
+# RTL tests
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
-
-## Setting up
-
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_sds_protocol_engine` with your module name.
-
-## How to run
-
-To run the RTL simulation:
+cocotb tests for the protocol engine, run with Icarus Verilog.
 
 ```sh
-make -B
+make            # all RTL tests (about 1 minute)
+make GATES=yes  # gate-level smoke subset; needs gate_level_netlist.v from hardening
+RAND_SEED=7 RAND_PROGRAMS=100 COCOTB_TEST_FILTER=test_random_programs make   # random soak
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
+- `env.py`: the test environment.
+  - A host SPI driver bit-bangs `ui_in`.
+  - A wire resolver drives `uio_in` from bus models every clock.
+  - A lockstep checker runs the Python ISS (`../model/iss.py`) on the same pad values
+    and compares PC, X, Y, ISR, OSR, OUT, OE, flags, divider, delay, stall, FIFO
+    occupancy and the pads after every clock edge.
+- `test.py`: the tests. The protocol checks use the independent bus models in
+  `../model/tests/bus.py`, which see only pin values.
 
-Then run:
+The lockstep needs internal signals, so it switches itself off at gate level; the
+gate-level run checks pins only. See [../docs/verification.md](../docs/verification.md).
 
-```sh
-make -B GATES=yes
-```
-
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
-
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+Waveforms: `gtkwave tb.fst tb.gtkw` or `surfer tb.fst`.

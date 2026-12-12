@@ -1,19 +1,23 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * Phase 0 flow-bring-up design: a hardwired UART transmitter (8N1).
- * This is a temporary exercise to prove the RTL-to-GDS flow, not the
- * final programmable engine.
+ * Reprogrammable protocol engine: one programmable engine that runs UART, SPI or
+ * I2C as a loaded program. docs/capabilities.md (what it promises), docs/isa.md
+ * (instruction set), docs/interfaces.md (host SPI).
  *
  * Pins:
- *   ui_in[7:0]   byte to send (sampled when a send starts)
- *   uio_in[0]    send: a rising edge starts a frame if the transmitter is idle
- *   uo_out[0]    tx   (idle high)
- *   uo_out[1]    busy (high from the start of a frame until the stop bit ends)
+ *   ui_in[0]  host SCLK      uo_out[0]  host MISO
+ *   ui_in[1]  host MOSI      uo_out[1]  RUNNING
+ *   ui_in[2]  host CS_N      uo_out[2]  FLAG
+ *                            uo_out[3]  RX_READY
+ *                            uo_out[4]  ERROR (RX_OVF | CMD_ERR | ILLEGAL)
+ *   uio[7:0]  engine pins P0-P7, each with its own output enable
  */
 
 `default_nettype none
 
+// The template fixes the file name (project.v); only this check is waived.
+/* verilator lint_off DECLFILENAME */
 module tt_um_sds_protocol_engine (
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
@@ -25,70 +29,122 @@ module tt_um_sds_protocol_engine (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  // 60 MHz / 521 = 115,163 baud (0.04% from 115,200).
-  localparam integer CLKS_PER_BIT = 521;
-  localparam [9:0] LAST_CNT = 10'(CLKS_PER_BIT - 1);
+  // ---------------------------------------------------------------- wires
+  wire        start, halt_req, soft_rst, clr_err;
+  wire        pm_we;
+  wire [4:0]  pm_addr, pc;
+  wire [15:0] pm_wdata, pm_rdata;
+  wire        prog_valid;
+  wire [15:0] div;
+  wire [2:0]  side_pin, jmp_pin;
+  wire        in_right, out_right;
+  wire [7:0]  od_mask;
+  wire        tx_push, tx_pop, tx_empty, tx_full;
+  wire [7:0]  tx_wdata, tx_rdata;
+  wire [3:0]  tx_count;
+  wire        rx_push, rx_pop, rx_empty, rx_full;
+  wire [7:0]  rx_wdata, rx_rdata;
+  wire [3:0]  rx_count;
+  wire [7:0]  x, y, isr, osr, out_r, oe_r;
+  wire        flag, rx_ovf, running, cmd_err, miso;
+  wire [2:0]  eng_state;
 
-  localparam [1:0] IDLE = 2'd0, START = 2'd1, DATA = 2'd2, STOP = 2'd3;
-
-  // The send input is asynchronous to clk: pass it through two flops
-  // before using it, then detect its rising edge.
-  reg send_s1, send_s2, send_s3;
-  wire send_rise = send_s2 & ~send_s3;
-
-  reg [1:0] state;
-  reg [7:0] sh;      // byte being sent, shifted right once per bit
-  reg [2:0] bitidx;  // which data bit is being sent (0..7)
-  reg [9:0] cnt;     // clock cycles elapsed within the current bit
-
-  wire tick = (cnt == LAST_CNT);
-
-  // Moore output: the pin depends only on state (and sh[0] while in DATA).
-  assign uo_out[0] = (state == START) ? 1'b0 : (state == DATA) ? sh[0] : 1'b1;
-  assign uo_out[1] = (state != IDLE);
-  assign uo_out[7:2] = 6'b0;
-  assign uio_out = 8'b0;
-  assign uio_oe  = 8'b0;  // all bidirectional pins are inputs
-
+  // ---------------------------------------------------------------- engine pin sync
+  // 2-flop synchronizer: an instruction committing at edge E sees the pad at E-2.
+  reg [7:0] pin_s1, pin_s2;
   always @(posedge clk) begin
-    if (!rst_n) begin
-      state  <= IDLE;
-      send_s1 <= 1'b0;
-      send_s2 <= 1'b0;
-      send_s3 <= 1'b0;
+    if (!rst_n || soft_rst) begin
+      pin_s1 <= 8'd0;
+      pin_s2 <= 8'd0;
     end else begin
-      send_s1 <= uio_in[0];
-      send_s2 <= send_s1;
-      send_s3 <= send_s2;
-
-      case (state)
-        IDLE: if (send_rise) begin
-          sh     <= ui_in;
-          bitidx <= 3'd0;
-          cnt    <= 10'd0;
-          state  <= START;
-        end
-        START: begin
-          cnt <= tick ? 10'd0 : cnt + 10'd1;
-          if (tick) state <= DATA;
-        end
-        DATA: begin
-          cnt <= tick ? 10'd0 : cnt + 10'd1;
-          if (tick) begin
-            sh <= {1'b0, sh[7:1]};
-            if (bitidx == 3'd7) state <= STOP;
-            else bitidx <= bitidx + 3'd1;
-          end
-        end
-        STOP: begin
-          cnt <= tick ? 10'd0 : cnt + 10'd1;
-          if (tick) state <= IDLE;
-        end
-      endcase
+      pin_s1 <= uio_in;
+      pin_s2 <= pin_s1;
     end
   end
 
-  // List all unused inputs to prevent warnings
-  wire _unused = &{ena, uio_in[7:1], 1'b0};
+  // ---------------------------------------------------------------- blocks
+  host_if u_host (
+      .clk(clk), .rst_n(rst_n),
+      .sclk_pad(ui_in[0]), .mosi_pad(ui_in[1]), .csn_pad(ui_in[2]), .miso(miso),
+      .eng_state(eng_state), .running(running), .prog_valid(prog_valid), .flag(flag),
+      .rx_ovf(rx_ovf), .pc(pc), .x(x), .y(y), .isr(isr), .osr(osr), .out_r(out_r), .oe_r(oe_r),
+      .pm_we(pm_we), .pm_addr(pm_addr), .pm_wdata(pm_wdata), .pm_rdata(pm_rdata),
+      .div(div), .side_pin(side_pin), .jmp_pin(jmp_pin), .in_right(in_right),
+      .out_right(out_right), .od_mask(od_mask),
+      .start(start), .halt_req(halt_req), .soft_rst(soft_rst), .clr_err(clr_err),
+      .tx_push(tx_push), .tx_wdata(tx_wdata), .tx_full(tx_full), .tx_count(tx_count),
+      .rx_pop(rx_pop), .rx_rdata(rx_rdata), .rx_empty(rx_empty), .rx_count(rx_count),
+      .cmd_err(cmd_err)
+  );
+
+  prog_mem u_mem (
+      .clk(clk), .rst_n(rst_n),
+      .we(pm_we), .waddr(pm_addr), .wdata(pm_wdata),
+      .raddr(running ? pc : pm_addr), .rdata(pm_rdata),
+      .prog_valid(prog_valid)
+  );
+
+  fifo u_txf (
+      .clk(clk), .clr(!rst_n || soft_rst),
+      .push(tx_push), .wdata(tx_wdata), .pop(tx_pop), .rdata(tx_rdata),
+      .empty(tx_empty), .full(tx_full), .count(tx_count)
+  );
+
+  fifo u_rxf (
+      .clk(clk), .clr(!rst_n || soft_rst),
+      .push(rx_push), .wdata(rx_wdata), .pop(rx_pop), .rdata(rx_rdata),
+      .empty(rx_empty), .full(rx_full), .count(rx_count)
+  );
+
+  engine u_eng (
+      .clk(clk), .rst_n(rst_n), .soft_rst(soft_rst),
+      .start(start), .halt_req(halt_req), .clr_err(clr_err),
+      .instr(pm_rdata), .pc(pc),
+      .div(div), .side_pin(side_pin), .jmp_pin(jmp_pin), .in_right(in_right), .out_right(out_right),
+      .pins(pin_s2),
+      .tx_empty(tx_empty), .tx_data(tx_rdata), .tx_pop(tx_pop),
+      .rx_full(rx_full), .rx_push(rx_push), .rx_data(rx_wdata),
+      .x(x), .y(y), .isr(isr), .osr(osr), .out_r(out_r), .oe_r(oe_r),
+      .flag(flag), .rx_ovf(rx_ovf), .state(eng_state), .running(running)
+  );
+
+  // ---------------------------------------------------------------- pads
+  // Open-drain pins (OD_MASK = 1): writing 1 releases the wire, writing 0 pulls low.
+  assign uio_oe  = (oe_r & ~od_mask) | (oe_r & ~out_r & od_mask);
+  assign uio_out = out_r & ~od_mask;
+
+  assign uo_out = {3'b000, rx_ovf | cmd_err | (eng_state == 3'd3), ~rx_empty, flag, running, miso};
+
+  wire _unused = &{ena, ui_in[7:3], 1'b0};
+
+`ifdef FORMAL
+  // Safety properties checked with yosys-smtbmc (formal/run.sh). Not synthesized.
+  reg f_init = 1'b1;
+  reg f_past = 1'b0;
+  reg f_reset_seen = 1'b0;                       // state is meaningful only after a reset
+  always @(posedge clk) begin
+    f_init <= 1'b0;
+    f_past <= 1'b1;
+    if (!rst_n) f_reset_seen <= 1'b1;
+  end
+  always @(*) if (f_init) assume (!rst_n);       // bounded runs start in reset
+
+  always @(*) if (f_reset_seen) begin
+    assert (eng_state <= 3'd4);
+    // no execution from never-written program memory
+    assert (!running || prog_valid);
+    // program memory is only written while the engine is halted
+    assert (!pm_we || !running);
+  end
+  always @(posedge clk) begin
+    // every engine pin is released in the cycle after reset
+    if (f_past && !$past(rst_n)) assert (uio_oe == 8'd0 && !running);
+  end
+  // vacuity checks (shallow): a command byte is received and decoded
+  always @(*) begin
+    cover (f_reset_seen && clr_err);            // CLEAR_ERR byte arrived over SPI
+  end
+`endif
 
 endmodule
+/* verilator lint_on DECLFILENAME */

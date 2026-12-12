@@ -18,39 +18,43 @@ project:
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
     - "project.v"
+    - "host_if.v"
+    - "engine.v"
+    - "fifo.v"
+    - "prog_mem.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "DATA0"
-  ui[1]: "DATA1"
-  ui[2]: "DATA2"
-  ui[3]: "DATA3"
-  ui[4]: "DATA4"
-  ui[5]: "DATA5"
-  ui[6]: "DATA6"
-  ui[7]: "DATA7"
+  ui[0]: "HOST_SCLK"
+  ui[1]: "HOST_MOSI"
+  ui[2]: "HOST_CS_N"
+  ui[3]: ""
+  ui[4]: ""
+  ui[5]: ""
+  ui[6]: ""
+  ui[7]: ""
 
   # Outputs
-  uo[0]: "TX"
-  uo[1]: "BUSY"
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
+  uo[0]: "HOST_MISO"
+  uo[1]: "RUNNING"
+  uo[2]: "FLAG"
+  uo[3]: "RX_READY"
+  uo[4]: "ERROR"
   uo[5]: ""
   uo[6]: ""
   uo[7]: ""
 
   # Bidirectional pins
-  uio[0]: "SEND"
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "P0"
+  uio[1]: "P1"
+  uio[2]: "P2"
+  uio[3]: "P3"
+  uio[4]: "P4"
+  uio[5]: "P5"
+  uio[6]: "P6"
+  uio[7]: "P7"
 
 # Do not change!
 yaml_version: 6

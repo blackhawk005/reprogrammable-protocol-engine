@@ -66,3 +66,25 @@ The design uses a tiny fraction of an 8x4 die. Utilization says little about con
 - CI (GDS + precheck) at the 16.6 ns constraint; the CI numbers above are from the 20 ns run.
 - Hold-buffer cause: the 67 repair buffers were not analysed.
 - GitHub Pages preview is not enabled (repo is private).
+
+## Programmable engine, first hardening (Dec 12, 2026)
+
+Full design (`project.v`, `host_if.v`, `engine.v`, `fifo.v`, `prog_mem.v`) at 8×4 tiles,
+`CLOCK_PERIOD` 16.6 ns, local LibreLane run, 28 minutes.
+
+| Metric | Value |
+|---|---|
+| Standard cells | 7,784 (856 flip-flops) |
+| Standard-cell area | 121,795 µm² of 1,208,170 µm² core = 10.1 % |
+| Worst setup slack | +4.96 ns, slow corner (1.08 V, 125 °C): slowest path about 11.6 ns |
+| Worst hold slack | +0.116 ns, fast corner (1.32 V, −40 °C) |
+| Setup / hold / slew / capacitance violations | 0 / 0 / 0 / 0 |
+| Magic DRC, LVS, routing DRC, antenna | 0, 0, 0, 0 |
+| Latches inferred | 0 |
+| Power (estimate, not measured) | about 4 mW |
+
+KLayout DRC was skipped in the local run, as before; the Tiny Tapeout precheck in CI
+runs it. The program memory alone was estimated at 3.5 % of the core from synthesis;
+the whole design uses 10.1 % after placement and routing, so there is plenty of area
+headroom. The hold margin at the fast corner (+0.12 ns) is the tightest number, as it
+was for the Phase 0 design.
