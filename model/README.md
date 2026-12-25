@@ -5,7 +5,8 @@
   reference the RTL (`src/engine.v`) is compared against, clock by clock, in every
   cocotb test (`test/env.py`).
 - `asm.py` — assembler with labels, directives, range checks and line-numbered errors.
-  `python asm.py programs/uart_tx.pasm` prints the configuration and a listing.
+  `python model/asm.py model/programs/uart_tx.pasm` (from the repository root) prints the
+  configuration, a listing and the host frames that load and start the program.
 - `programs/` — UART TX, UART RX, SPI mode 0 (per byte and burst) and I²C controller programs.
 - `host.py` — frame-level model of the host SPI interface ([docs/interfaces.md](../docs/interfaces.md)); `asm.config_bytes()` gives the `WRITE_CFG` block.
 - `tests/bus.py` — independent bus models (UART decoder and source, SPI mode-0 target,

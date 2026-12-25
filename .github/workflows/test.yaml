@@ -23,6 +23,9 @@ jobs:
         shell: bash
         run: pip install -r test/requirements.txt
 
+      - name: Run model tests (ISS, assembler, bus models)
+        run: python -m pytest model/tests -q
+
       - name: Run tests
         run: |
           cd test

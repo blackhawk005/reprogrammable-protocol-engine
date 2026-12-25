@@ -17,3 +17,4 @@ tt/
 __pycache__/
 .pytest_cache/
 formal/build/
+.venv/

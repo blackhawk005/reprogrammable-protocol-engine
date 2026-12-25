@@ -236,3 +236,8 @@ if __name__ == "__main__":
         sys.exit(f"{sys.argv[1]}: {e}")
     print(p.config)
     print(listing(p, text))
+    hexs = lambda bs: " ".join(f"{b:02X}" for b in bs)
+    print("host frames:")
+    print("  WRITE_PROG ", hexs([0x01, 0x00] + [b for w in p.words for b in (w >> 8, w & 0xFF)]))
+    print("  WRITE_CFG  ", hexs([0x02] + config_bytes(p.config)))
+    print("  START      ", "03")

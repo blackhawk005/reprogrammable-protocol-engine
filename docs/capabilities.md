@@ -1,4 +1,4 @@
-# Capability contract — draft v0
+# Capability contract — v1
 
 **Status: v1, frozen with the ISA (Dec 12, 2026).** This states what the chip promises, at which rates, and
 how each promise is checked. Anything not listed here is not promised. Instruction-level

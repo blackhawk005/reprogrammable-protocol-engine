@@ -8,13 +8,14 @@ How the design is checked, what each check covers, and what it does not.
 |---|---|---|---|
 | ISS + independent bus models | The ISA timing contract and every protocol program, against UART/SPI/I²C models written from the protocol specifications | `model/tests` (pytest) | 65 tests pass |
 | RTL vs ISS lockstep | The RTL and the ISS run on identical pad inputs; architectural state, divider, delay, stall, FIFO occupancy and pads are compared after every clock | `test/env.py`, active in every RTL test | No divergence |
-| RTL pins vs independent bus models | UART TX/RX at 9,600 and 115,200 baud; SPI mode 0 at 1 and 5 MHz, per byte and burst; I²C at 100 and 400 kHz with repeated START and clock stretching, including UM10204 timing limits | `test/test.py` | 15 tests pass |
+| RTL pins vs independent bus models | UART TX/RX at 9,600 and 115,200 baud; SPI mode 0 at 1 and 5 MHz, per byte and burst; I²C at 100 and 400 kHz with repeated START and clock stretching, including UM10204 timing limits | `test/test.py` | 17 tests pass |
+| Demonstration | One chip with a UART terminal, an SPI target and an I²C memory attached: the host loads UART, SPI and I²C programs in turn (`HALT`, `SOFT_RESET`, load, `START`), with no `rst_n` in between; every exchange is checked by the bus models | `test_demo_one_chip_three_protocols` | Pass at RTL and gate level |
 | Host interface vs host model | Random host frames on a halted engine: MISO must equal `model/host.py` byte for byte | `test_host_frames_match_model` | Pass |
 | Constrained-random | Random 32-word programs and configurations, random input wires, random host traffic (writes, reads, halts, restarts); the lockstep is the checker | `test_random_programs` | 5 seeds, 265 programs, about 2.7 million clock cycles compared, no divergence |
 | Formal (Yosys + yosys-smtbmc + z3) | Unbounded induction: the engine never runs without a loaded program; program memory is written only while halted; program/config frames exist only while halted. FIFO = reference queue (count, full/empty, order, data), unbounded. Bounded check from reset; covers rule out vacuous passes | `formal/run.sh` | All pass |
 | Mutation checks | Bugs planted on purpose must make tests fail | see below | All caught |
-| Gate level | The routed netlist from hardening, functional simulation (no timing), pin-level checks of every test except the random-program test | `make GATES=yes` | 14 tests pass |
-| Static timing | Routed design at 16.6 ns (60 MHz) in slow, typical and fast corners | LibreLane | Worst setup +4.96 ns (slow corner), worst hold +0.12 ns (fast corner), no violations |
+| Gate level | The routed netlist from hardening, functional simulation (no timing), pin-level checks of every test except the random-program test | `make GATES=yes` | 16 tests pass |
+| Static timing | Routed design at 16.6 ns (60 MHz) in slow, typical and fast corners | LibreLane (CI GDS flow) | Worst setup +4.10 ns (slow corner), worst hold +0.11 ns (fast corner), no violations |
 
 ### Mutation checks
 
@@ -32,8 +33,8 @@ How the design is checked, what each check covers, and what it does not.
 | All 8 opcodes executed | Yes, asserted in the random test (37–41 op/sub-operation/outcome bins per seed) |
 | Stalls: `WAIT`, `PULL` on empty, blocking `PUSH` on full | Yes, asserted in the random test, plus directed tests |
 | FIFO full and empty, simultaneous push and pop | Yes: overflow tests on RTL, formal cover at the full boundary |
-| Divider values | 1, 2, 3, 5, 15, 30, 65, 120, 781. **Not tested:** 0 (defined as 1) and 65535 |
-| Branch taken/not taken per condition, PC wrap 31 → 0 | Exercised by random programs but **not measured** |
+| Divider values | 1, 2, 3, 5, 15, 30, 65, 120, 781, and the extremes in `test_divider_extremes`: 0 gives the same timing as 1, and 65535 gives 65,535 clocks per tick (measured on the pin, with the lockstep on) |
+| Branch taken/not taken per condition, PC wrap 31 → 0 | Measured and asserted in the random test: all 16 reachable bins (7 conditions × taken/not taken, unconditional taken, wrap) hit on every seed (default and 1–4). Removing `jmp x!=y` from the generator makes the assertion fail, naming the two missing bins |
 | Reset during activity | `rst_n` between random programs; `SOFT_RESET` in the middle of a UART frame |
 | Malformed and aborted host commands | Unknown and refused commands, TX overflow, frames ending mid-word, CS_N rising mid-byte |
 | Pin direction changes | `set`/`out`/`mov` to OE in random programs; open-drain I²C on RTL |

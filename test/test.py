@@ -384,6 +384,7 @@ async def test_random_programs(dut):
     count = int(os.environ.get("RAND_PROGRAMS", "25"))
     rng = random.Random(seed)
     cover = set()
+    branch = set()                 # (jmp cond, taken) and ("wrap", True)
     cycles = 0
     for k in range(count):
         tb = Tb(dut)
@@ -398,6 +399,11 @@ async def test_random_programs(dut):
             sub = (instr >> 5) & 7 if op in (0, 5) else (instr >> 6) & 3 if op in (2, 3, 6) else \
                 (instr >> 7) & 1 if op in (1, 4) else min(instr & 0xFF, 4)
             cover.add((op, sub, r[0]))
+            pc = tb.iss.pc
+            if op == 0 and (instr & 0x1F) != pc + 1:      # taken vs not is unambiguous
+                branch.add((sub, r[1] == (instr & 0x1F)))
+            if r[0] and r[1] == 32:                       # completed at PC 31, falls through
+                branch.add(("wrap", True))
             return r
         tb.iss._execute = spy
         state = {"v": rng.randrange(256)}
@@ -426,6 +432,12 @@ async def test_random_programs(dut):
         cycles += tb.compared
     ops = {(o, s) for o, s, _ in cover}
     dut._log.info(f"random: {count} programs, {cycles} cycles compared, {len(cover)} op/sub/outcome bins")
+    missing = [(c, t) for c in range(8) for t in (False, True) if (c, t) not in branch]
+    missing.remove((0, False))     # an unconditional jmp is never "not taken"
+    dut._log.info(f"branch bins: {len(branch)} of 16 reachable hit; missing {missing}; "
+                  f"PC wrap 31->0: {('wrap', True) in branch}")
+    assert not missing, f"jmp (cond, taken) bins never hit: {missing}"
+    assert ("wrap", True) in branch, "PC never wrapped from 31 to 0"
     for op in range(8):
         assert any(o == op for o, _ in ops), f"op {op} never executed"
     assert any(o == 4 and not ok for o, _, ok in cover), "no stalled PULL/PUSH"
@@ -479,3 +491,127 @@ async def test_aborted_byte_and_reset_while_running(dut):
     await ClockCycles(dut.clk, 12 * 520)
     assert uart_decode(wave, 115200)[0] == [0x5A]
     tb.check()
+
+
+# ---------------------------------------------------------------- demonstration
+async def exchange(tb, stream, nresp, polls=2000):
+    """Feed stream into the TX FIFO as space allows; collect nresp RX bytes."""
+    got, q = [], list(stream)
+    for _ in range(polls):
+        if q:
+            free = (await tb.status())[1] >> 4
+            chunk, q = q[:free], q[free:]
+            if chunk:
+                await tb.frame([TX_WRITE] + chunk)
+        got += await read_rx(tb)
+        if not q and len(got) >= nresp:
+            break
+    return got
+
+
+@cocotb.test()
+async def test_demo_one_chip_three_protocols(dut):
+    """Demonstration: one chip with a UART terminal, an SPI target and an I2C memory
+    on its pins. The host loads UART, then SPI, then I2C firmware over the host port
+    (HALT, SOFT_RESET, WRITE_PROG, WRITE_CFG, START), with no rst_n in between."""
+    say = dut._log.info
+    tb = Tb(dut)
+    await tb.reset()
+    uart_wave = []
+    spi_dev = SpiTarget([0xC1, 0xA0, 0x5E], delay=1)
+    i2c_mem = I2cTarget(0x50)
+    i2c_drv = [False, False]
+
+    def wires(c, d):                     # every device is attached the whole time
+        tx = 1 if d[0] is None else d[0]
+        uart_wave.append(tx)
+        sclk, mosi = d[SCLK] or 0, d[MOSI] or 0
+        miso = spi_dev.step(c, sclk, mosi, 1 if d[CS] is None else d[CS])
+        scl = int(not (d[SCL] == 0 or i2c_drv[0]))
+        sda = int(not (d[SDA] == 0 or i2c_drv[1]))
+        i2c_drv[0], i2c_drv[1] = i2c_mem.step(scl, sda)
+        return tx | 0b0010_1110 | miso << MISO_P | scl << SCL | sda << SDA
+    tb.wires = wires
+
+    async def reprogram(name, div):
+        await tb.frame([HALT])
+        await tb.frame([SOFT_RESET])
+        prog = program(name, div=div)
+        await tb.load(prog)
+        await tb.frame([START])
+        say(f"loaded {name}.pasm: {len(prog.words)} instructions, DIV={div}")
+
+    # 1. UART TX at 115,200 baud on P0
+    await reprogram("uart_tx", 65)
+    text = b"Hello"
+    await tb.frame([TX_WRITE] + list(text))
+    await ClockCycles(dut.clk, (len(text) * 10 + 2) * 521)
+    got, problems, _ = uart_decode(uart_wave, 115200)
+    say(f"UART: host sent {text!r}; terminal decoded {bytes(got)!r}")
+    assert problems == [] and bytes(got) == text
+    tb.check()
+
+    # 2. SPI mode 0 at 5 MHz on P2-P5: three bytes out, three replies back
+    await reprogram("spi_mode0", 3)
+    sent = [0x9F, 0x00, 0x00]
+    got = await exchange(tb, sent, 3)
+    say(f"SPI: target received {[hex(b) for b in spi_dev.received]}; "
+        f"host read back {[hex(b) for b in got]}")
+    assert spi_dev.problems == [] and spi_dev.received == sent and got == [0xC1, 0xA0, 0x5E]
+    tb.check()
+
+    # 3. I2C at 400 kHz on P6/P7 (open drain): write two bytes, read them back
+    await reprogram("i2c_ctrl", 30)
+    wr = [0x00, 0xC0, 0xA0, 0xC0, 0x10, 0xC0, 0xDE, 0xC0, 0xAD, 0x40]
+    await exchange(tb, wr, 8)
+    rd = [0x00, 0xC0, 0xA0, 0xC0, 0x10, 0x00, 0xC0, 0xA1, 0x80, 0xFF, 0xC0, 0xFF, 0x40]
+    got = await exchange(tb, rd, 10)
+    await ClockCycles(dut.clk, 40 * 30)
+    say(f"I2C: memory 0x50 holds {[hex(b) for b in i2c_mem.mem[0x10:0x12]]} at 0x10; "
+        f"host read back {[hex(b) for b in got[6::2]]}")
+    assert list(i2c_mem.mem[0x10:0x12]) == [0xDE, 0xAD] and got[6::2] == [0xDE, 0xAD]
+    tb.check()
+    check = (f"ISS lockstep compared {tb.compared} clock edges, no divergence"
+             if tb.eng is not None else "gate level: pins checked, no lockstep")
+    say(f"same chip, three protocols, no hardware reset; {check}")
+
+
+# ---------------------------------------------------------------- divider extremes
+@cocotb.test()
+async def test_divider_extremes(dut):
+    """DIV = 0 behaves as DIV = 1; DIV = 65535 gives 65,535 clocks per tick.
+    Square wave on P0: low for 1 tick, high for 2 ticks (set, set, jmp)."""
+    import dataclasses
+
+    from model.asm import assemble
+    src = """
+            set oe P0, 1
+    loop:   set pins P0, 0
+            set pins P0, 1
+            jmp loop
+    """
+    for div, want in ((0, 1), (1, 1), (65535, 65535)):
+        prog = assemble(src)
+        prog.config = dataclasses.replace(prog.config, div=div)
+        tb = Tb(dut)
+        await tb.reset()
+        edges = []
+
+        def wires(c, d, edges=edges, last=[None]):
+            v = 1 if d[0] is None else d[0]
+            if last[0] is not None and v != last[0]:
+                edges.append((c, v))
+            last[0] = v
+            return 0xFE | v
+        tb.wires = wires
+        await tb.load(prog)
+        await tb.frame([START])
+        await ClockCycles(dut.clk, 3 * want * 3 + 200)
+        rises = [c for c, v in edges if v == 1]
+        falls = [c for c, v in edges if v == 0]
+        assert len(rises) >= 2 and len(falls) >= 2, (div, edges)
+        low = rises[-1] - max(f for f in falls if f < rises[-1])
+        period = rises[-1] - rises[-2]
+        dut._log.info(f"DIV={div}: low {low} clocks, period {period} clocks")
+        assert (low, period) == (want, 3 * want), (div, low, period)
+        tb.check()

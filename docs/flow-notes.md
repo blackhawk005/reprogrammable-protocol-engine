@@ -1,7 +1,9 @@
 # Flow notes
 
-Physical-flow results for the Phase 0 design (hardwired UART TX, not the final engine).
-Everything here was measured; limits of each claim are stated.
+Physical-flow results. The first sections are for the Phase 0 flow exercise (a
+hardwired UART TX); the programmable engine's results are at the end, with
+[CI as the reference](#programmable-engine-in-ci-commit-32faabc). Everything here was
+measured, and the limits of each claim are stated.
 
 ## Setup
 
@@ -61,11 +63,10 @@ The design uses a tiny fraction of an 8x4 die. Utilization says little about con
 - Local hardening, stock template: 24 min (about 11 min of that in Magic DRC).
 - GitHub Actions: `gds` 55 min, `precheck` 26 min, `gl_test` 1 min.
 
-## Not yet done
+## Follow-ups from Phase 0
 
-- CI (GDS + precheck) at the 16.6 ns constraint; the CI numbers above are from the 20 ns run.
-- Hold-buffer cause: the 67 repair buffers were not analysed.
-- GitHub Pages preview is not enabled (repo is private).
+- CI at 16.6 ns: done on Nov 21 (all checks green).
+- The cause of the 67 repair buffers was not analysed. That design was replaced by the engine.
 
 ## Programmable engine, first hardening (Dec 12, 2026)
 
@@ -88,3 +89,27 @@ runs it. The program memory alone was estimated at 3.5 % of the core from synthe
 the whole design uses 10.1 % after placement and routing, so there is plenty of area
 headroom. The hold margin at the fast corner (+0.12 ns) is the tightest number, as it
 was for the Phase 0 design.
+
+## Programmable engine in CI (commit 32faabc)
+
+The Tiny Tapeout GDS action (`ttihp27a`) built the same source files (checked
+byte for byte against the CI artifact). It uses a newer PDK (ciel `ihp-sg13`
+`e73adb4`) and a newer LibreLane than the local run above, so the numbers differ
+slightly. **The CI numbers are the reference**, because CI produces the submitted GDS.
+
+| Metric | CI | Local (Dec 12) |
+|---|---:|---:|
+| Standard cells | 7,435 | 7,784 |
+| Flip-flops | 857 | 856 |
+| Standard-cell area | 118,479 µm² (9.8 %) | 121,795 µm² (10.1 %) |
+| Timing-repair buffers / clock buffers | 1,307 / 129 | not recorded |
+| Worst setup slack (slow corner) | +4.10 ns | +4.96 ns |
+| Worst hold slack (fast corner) | +0.114 ns | +0.116 ns |
+| Setup / hold / slew / cap violations | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Magic DRC, LVS, routing DRC, antenna | 0, 0, 0, 0 | 0, 0, 0, 0 |
+| Power (estimate) | 4.0 mW | about 4 mW |
+| Gate-level test | pass | 15/15 pass |
+
+The setup margin is 0.9 ns smaller in CI. It is still 25 % of the clock period.
+A different tool version changes placement and buffering, so small differences
+between runs are expected. They are not a design change.
