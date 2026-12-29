@@ -521,19 +521,28 @@ async def test_demo_one_chip_three_protocols(dut):
     spi_dev = SpiTarget([0xC1, 0xA0, 0x5E], delay=1)
     i2c_mem = I2cTarget(0x50)
     i2c_drv = [False, False]
+    # DEMO_WAVES=<file>: also save the resolved pin levels for docs/figures (off by default)
+    record = os.environ.get("DEMO_WAVES")
+    rec, marks = [], []
 
     def wires(c, d):                     # every device is attached the whole time
         tx = 1 if d[0] is None else d[0]
         uart_wave.append(tx)
         sclk, mosi = d[SCLK] or 0, d[MOSI] or 0
-        miso = spi_dev.step(c, sclk, mosi, 1 if d[CS] is None else d[CS])
+        cs = 1 if d[CS] is None else d[CS]
+        miso = spi_dev.step(c, sclk, mosi, cs)
         scl = int(not (d[SCL] == 0 or i2c_drv[0]))
         sda = int(not (d[SDA] == 0 or i2c_drv[1]))
         i2c_drv[0], i2c_drv[1] = i2c_mem.step(scl, sda)
+        if record:
+            rec.append((c, tx | sclk << SCLK | mosi << MOSI | miso << MISO_P | cs << CS
+                        | scl << SCL | sda << SDA))
         return tx | 0b0010_1110 | miso << MISO_P | scl << SCL | sda << SDA
     tb.wires = wires
 
     async def reprogram(name, div):
+        if record:
+            marks.append((tb.cyc, name))
         await tb.frame([HALT])
         await tb.frame([SOFT_RESET])
         prog = program(name, div=div)
@@ -574,6 +583,13 @@ async def test_demo_one_chip_three_protocols(dut):
     check = (f"ISS lockstep compared {tb.compared} clock edges, no divergence"
              if tb.eng is not None else "gate level: pins checked, no lockstep")
     say(f"same chip, three protocols, no hardware reset; {check}")
+    if record:
+        import json
+        with open(record, "w") as f:
+            json.dump({"pins": {"P0 UART TX": 0, "P2 SCLK": SCLK, "P3 MOSI": MOSI,
+                                "P4 MISO": MISO_P, "P5 CS_N": CS, "P6 SCL": SCL, "P7 SDA": SDA},
+                       "marks": marks, "cycles": [c for c, _ in rec],
+                       "levels": bytes(v for _, v in rec).hex()}, f)
 
 
 # ---------------------------------------------------------------- divider extremes

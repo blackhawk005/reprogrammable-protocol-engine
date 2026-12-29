@@ -114,3 +114,17 @@ covered by static timing analysis in the hardening flow.
 
 Every push runs the same RTL tests and the model tests (`test` workflow), and the full
 GDS flow, Tiny Tapeout precheck and gate-level test (`gds` workflow).
+
+## Demo figure
+
+`docs/figures/demo.svg` is drawn from the pin levels of the RTL demo test. Recording is
+off unless `DEMO_WAVES` names an output file:
+
+```sh
+cd test && DEMO_WAVES=/tmp/demo_waves.json make TESTCASE=test_demo_one_chip_three_protocols
+cd .. && python docs/figures/make_demo_figure.py /tmp/demo_waves.json docs/figures/demo.svg
+# prints: docs/figures/demo.svg: UART 'H', SPI 9F/C1, I2C addr A0 ACK
+```
+
+The script decodes every bit label from the recorded levels. `docs/figures/architecture.svg`
+is drawn by hand.
