@@ -2,15 +2,28 @@
 
 # Reprogrammable Protocol Engine
 
-One small programmable engine that speaks UART, SPI or I²C, depending only on the
-program a host loads into it. No protocol is built into the hardware. Built for
-Tiny Tapeout on the IHP SG13CMOS5L process, 8×4 tiles, 60 MHz.
+A chip that is told in software which protocol to speak. A host microcontroller loads
+a short program (at most 32 instructions) over SPI, and the chip's eight general-purpose
+pins become a UART, an SPI controller or an I²C controller. No protocol is built into
+the hardware. To switch, the host halts the engine and loads another program; the chip
+is not reset.
 
-A host (any microcontroller with SPI) loads up to 32 16-bit instructions over a fixed
-SPI port, starts the engine, and exchanges data through two 8-byte FIFOs. The engine
-drives eight general-purpose pins with per-pin output enable and optional open drain.
-To change protocol, the host halts the engine and loads another program. No hardware
-reset is needed.
+The design is one small programmable engine: a tiny processor whose instructions shift
+bits onto and off pins, wait for pin levels and count, with exact timing per
+instruction. Around it are a fixed SPI port for the host and two 8-byte FIFOs for data.
+It is built for Tiny Tapeout on the IHP SG13CMOS5L process, 8×4 tiles, 60 MHz, and
+passes the full Tiny Tapeout flow with no timing, DRC or LVS errors.
+
+- **Flexibility is demonstrated, not only claimed.** I²C, with open drain, clock
+  stretching and repeated START, runs as a 29-instruction program on the same RTL as
+  UART and SPI, and the RTL contains no protocol-specific logic.
+- **Every claim links to its evidence.** The RTL is compared with a reference model at
+  every clock, the pins are checked by protocol models written from the
+  specifications, the key safety properties are proved by induction, and each README
+  claim is mapped to the check behind it in
+  [claims and evidence](docs/verification.md#claims-and-evidence).
+- **Everything reruns with open-source tools,** from the model tests (seconds) to the
+  physical flow (about half an hour): [reproduce](docs/reproduce.md).
 
 ## Demo: one chip, three protocols
 
@@ -46,7 +59,8 @@ from them, not typed in. To run the demo:
 
 The RTL was designed against UART and SPI. The I²C program was then run on the same
 RTL with no hardware change and passed. That is the main evidence that the engine is
-flexible rather than three hard-wired protocols.
+flexible rather than three hard-wired protocols. (What backs this, and its limits:
+[claims and evidence](docs/verification.md#claims-and-evidence).)
 
 **Not supported:** more than one protocol at a time (including full-duplex UART), SPI
 or I²C target roles, SPI modes 1–3 (they need new programs, not new hardware), I²C
@@ -150,9 +164,33 @@ constrained at 16.6 ns (60 MHz):
 These are post-route flow results, not silicon measurements. More in the
 [flow notes](docs/flow-notes.md).
 
+## Summary and next steps
+
+**What this shows.** A 32-instruction engine with a few protocol-friendly features is
+enough to run three common serial protocols in software at their usual rates. Those
+features are a side-set pin, a per-instruction delay, wait-on-pin with a fixed
+two-clock input latency, and per-pin open drain. The whole design uses about 10 % of
+the 8×4 core area. The input latency is fixed and documented, so programs can be
+timed to the clock edge. The I²C program, including clock stretching, needed no
+hardware change.
+
+**What it does not show.** Behaviour on silicon (pad delays, the real maximum pin
+speed), protocols beyond the three demonstrated, and more than one protocol at a time.
+The [limitations](docs/verification.md#limitations) list the rest.
+
+**Next steps**, none of which need a hardware change:
+
+1. If the chip is fabricated: load each example program from a microcontroller and
+   measure pin timing against the simulated numbers, starting with SPI at 5 MHz and
+   I²C at 400 kHz, where the margins are smallest.
+2. More programs: SPI modes 1–3, other UART frame formats and rates.
+3. Script the mutation checks so they can be replayed, not only read.
+
+Running two protocols at once would need a second engine, which is outside this design.
+
 ## Reproducing
 
-Model tests take seconds, RTL tests a minute and hardening about half an hour, all
+Model tests take seconds, RTL tests about two minutes and hardening about half an hour, all
 with open-source tools: [docs/reproduce.md](docs/reproduce.md).
 
 ## Repository map
@@ -173,13 +211,15 @@ through Claude Code.
 - **Who did what.** The author chose the architecture and scope: one programmable
   engine, the host interface, which protocols and rates to support, and when to
   freeze the ISA. The author also decided to keep the full scope (UART and SPI on the
-  RTL at both demo rates, plus the I²C-on-RTL stretch) rather than cut features. The
+  RTL at both demo rates, plus running I²C on the RTL) rather than cut features. The
   assistant wrote the code and documentation in this repository (RTL, the Python
   ISS, assembler and host model, bus models, cocotb and formal tests, and these
   documents), proposed details for the author to accept or change, and ran the
   tools. The author reviewed all code and documents.
 - **How the results are checked.** No result depends on trusting the assistant's
-  code. Every claim is backed by a check that can be rerun ([reproduce](docs/reproduce.md)):
+  code. Every claim is linked to the check behind it
+  ([claims and evidence](docs/verification.md#claims-and-evidence)), and all but the
+  hand-applied mutation checks can be rerun ([reproduce](docs/reproduce.md)):
   the RTL is compared clock by clock with a separately written reference model; the
   protocol checkers were written from the UART, SPI and I²C specifications and look
   only at pin values; bugs planted on purpose were all caught; and the physical

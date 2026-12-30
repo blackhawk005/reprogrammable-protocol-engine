@@ -1,4 +1,4 @@
-"""Assembler for the protocol engine (docs/isa.md draft v0).
+"""Assembler for the protocol engine (docs/isa.md v1).
 
 Syntax, one instruction per line:
     [label:] mnemonic operands [side 0|1] [[delay]]   ; comment

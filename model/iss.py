@@ -2,7 +2,7 @@
 
 This is the reference model: the RTL must match it cycle for cycle at the
 observation points (pad out/oe, FIFO transfers, PC, X, Y, ISR, OSR).
-It implements docs/isa.md draft v0, including the normative pseudocode in §2.
+It implements docs/isa.md v1, including the normative pseudocode in §2.
 
 One call to clock() is one rising clock edge. Everything computed inside it
 is "next state", committed together at the end, like an always_ff block.

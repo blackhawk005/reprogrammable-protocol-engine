@@ -216,7 +216,7 @@ async def test_spi_burst(dut):
     tb.check()
 
 
-# ---------------------------------------------------------------- I2C (stretch goal)
+# ---------------------------------------------------------------- I2C (firmware only)
 SCL, SDA = 6, 7
 
 
@@ -256,7 +256,7 @@ async def i2c(dut, div, cmds, nresp, stretch=0, preload=None):
 
 @cocotb.test()
 async def test_i2c_write_read_stretch(dut):
-    """I2C on the RTL with no RTL change: the firmware-only stretch goal."""
+    """I2C on the RTL with no RTL change: only a new program."""
     for div, mode, stretch in ((30, 400e3, 200), (120, 100e3, 0)):
         wr = [0x00, 0xC0, 0xA0, 0xC0, 0x10, 0xC0, 0xDE, 0xC0, 0xAD, 0x40]
         tb, tgt, got, scl, sda = await i2c(dut, div, wr, 8, stretch)

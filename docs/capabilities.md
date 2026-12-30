@@ -112,12 +112,12 @@ rules out running memory that was never written.
 - Edge capture or replay.
 - Any pad-level speed beyond what is stated in §3.
 
-## 9. Open decisions
+## 9. Decisions settled before the ISA freeze
 
-| # | Decision | Settled by |
-|---|---|---|
-| 1 | ~~Program depth~~ — 32, settled | I²C fits in 29 on the ISS |
-| 2 | ~~FIFO depths~~ — 8, settled | interfaces.md §6; storage is cheap (3.5 % per 512 bits) |
-| 3 | ~~Host SPI command format, maximum host SCLK~~ — settled | interfaces.md (5 MHz max) |
-| 4 | ~~UART RX tolerance~~ — promise ±2.5 %, settled | ISS sweep: −5.5 % / +2.8 % |
-| 5 | ~~Measured storage area~~ — 41,700 µm², settled | `src/prog_mem.v` synthesis |
+| # | Decision | Value | Evidence |
+|---|---|---|---|
+| 1 | Program depth | 32 instructions | The largest example, I²C, uses 29 |
+| 2 | FIFO depths | 8 bytes each way | interfaces.md §6; storage is cheap (512 bits = 3.5 % of the core) |
+| 3 | Host SPI command format and maximum SCLK | 11 commands, 5 MHz | interfaces.md |
+| 4 | UART RX tolerance promise | ±2.5 % sender error | ISS sweep passes from −5.5 % to +2.8 % |
+| 5 | Program storage | Flip-flops, 41,700 µm² | `src/prog_mem.v` synthesis |

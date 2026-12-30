@@ -1,6 +1,6 @@
 # Flow notes
 
-Physical-flow results. The first sections are for the Phase 0 flow exercise (a
+Physical-flow results. The first sections are for an early flow exercise (a
 hardwired UART TX); the programmable engine's results are at the end, with
 [CI as the reference](#programmable-engine-in-ci-commit-32faabc). Everything here was
 measured, and the limits of each claim are stated.
@@ -63,7 +63,7 @@ The design uses a tiny fraction of an 8x4 die. Utilization says little about con
 - Local hardening, stock template: 24 min (about 11 min of that in Magic DRC).
 - GitHub Actions: `gds` 55 min, `precheck` 26 min, `gl_test` 1 min.
 
-## Follow-ups from Phase 0
+## Follow-ups from the flow exercise
 
 - CI at 16.6 ns: done on Nov 21 (all checks green).
 - The cause of the 67 repair buffers was not analysed. That design was replaced by the engine.
@@ -88,7 +88,7 @@ KLayout DRC was skipped in the local run, as before; the Tiny Tapeout precheck i
 runs it. The program memory alone was estimated at 3.5 % of the core from synthesis;
 the whole design uses 10.1 % after placement and routing, so there is plenty of area
 headroom. The hold margin at the fast corner (+0.12 ns) is the tightest number, as it
-was for the Phase 0 design.
+was for the hardwired UART design.
 
 ## Programmable engine in CI (commit 32faabc)
 
